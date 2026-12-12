@@ -1,9 +1,9 @@
 bl_info = {
     "name" : "SakugaGP - Camera",
     "author" : "Sadewoo (Spikysaurus)", 
-    "description" : "Addon for Camera Mirror/Rotations in Camera View, Camera Overscan and Import Animation Template",
-    "blender" : (5, 0, 0),
-    "version" : (0, 1, 1),
+    "description" : "Adds buttons to Roll/Flip View that still works if the View Lock is enabled, Passepartout control, Camera Overscan and Anime Template Importer",
+    "blender" : (5, 3, 0),
+    "version" : (0, 1, 2),
     "location" : "",
     "warning" : "",
     "doc_url": "https://spikysaurus.github.io/", 
@@ -31,19 +31,53 @@ def string_to_icon(value):
     if value in bpy.types.UILayout.bl_rna.functions["prop"].parameters["icon"].enum_items.keys():
         return bpy.types.UILayout.bl_rna.functions["prop"].parameters["icon"].enum_items[value].value
     return string_to_int(value)
+    
+class SNA_OT_roll_drag(bpy.types.Operator):
+    bl_idname = "view3d.sna_roll_drag"
+    bl_label = "Drag to Roll View"
+    bl_description = "Drag horizontally to roll the view"
 
-@persistent
-def depsgraph_update_pre_handler_172E3(dummy):
-    cam = bpy.context.scene.camera.data
-    x = None
-    if cam is not None:
-        x = False
-    else:
-        x = True
-    camera['sna_check_camera'] = x  
-def sna_update_sna_rotation_slider_BF78B(self, context):
-    sna_updated_prop = self.sna_rotation_slider
-    bpy.data.objects[str(bpy.context.scene.camera.name)].rotation_euler.y = bpy.context.scene.sna_rotation_slider
+    def invoke(self, context, event):
+        self.last_mouse_x = event.mouse_x
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        if event.type == 'ESC':
+            return {'CANCELLED'}
+
+        if event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
+            return {'FINISHED'}
+
+        if event.type == 'MOUSEMOVE':
+            delta_x = event.mouse_x - self.last_mouse_x
+            self.last_mouse_x = event.mouse_x
+
+            if not delta_x or not context.area or context.area.type != 'VIEW_3D':
+                return {'RUNNING_MODAL'}
+
+            area = context.area
+            region = next((r for r in area.regions if r.type == 'WINDOW'), None)
+            if not region:
+                return {'RUNNING_MODAL'}
+
+            rv3d = area.spaces.active.region_3d
+            was_locked = rv3d.lock_rotation
+
+            try:
+                rv3d.lock_rotation = False
+                with context.temp_override(
+                    window=context.window, area=area, region=region
+                ):
+                    bpy.ops.view3d.view_roll(
+                        type='ANGLE', angle=-delta_x * 0.01
+                    )
+            finally:
+                rv3d.lock_rotation = was_locked
+
+            area.tag_redraw()
+
+        return {'RUNNING_MODAL'}
 
 
 class sna_add_to_view3d_pt_tools_active(bpy.types.Panel):
@@ -54,7 +88,13 @@ class sna_add_to_view3d_pt_tools_active(bpy.types.Panel):
     bl_category = "SakugaGP"
     def draw_header(self, context):
         layout = self.layout
-        layout.popover('wm.camera_popover', text='Camera', icon_value=string_to_icon('CAMERA_DATA'))
+        row = layout.row(align=True)
+        row.popover('wm.camera_popover', text='Camera', icon_value=string_to_icon('CAMERA_DATA'))
+        row.operator(
+            "wm.select_active_camera",
+            text="",
+            icon_value=string_to_icon("RESTRICT_SELECT_OFF")
+        )
    
     def draw(self, context):
         layout = self.layout
@@ -65,20 +105,14 @@ class sna_add_to_view3d_pt_tools_active(bpy.types.Panel):
         row.prop(context.scene.camera.data, "passepartout_alpha", text="")
 
         row = col.row(align=True)
-        row.operator("wm.reset_camera_rotation", text="", icon_value=string_to_icon("LOOP_BACK"))
-        row.prop(context.scene, "sna_rotation_slider", text="")
+        row.operator("wm.reset_camera_rotation", text="⭯")
+        row.operator("view3d.sna_roll_drag", text="Roll")
+        row.operator("wm.rotate_counter_clockwise", text="L")
+        row.operator("wm.rotate_clockwise", text="R")
 
         grid = col.row(align=True)
-        grid.operator(
-            "wm.select_active_camera",
-            text="",
-            icon_value=string_to_icon("RESTRICT_SELECT_OFF")
-        )
         grid.operator("wm.mirror_camera_horizontally", text="X")
         grid.operator("wm.mirror_camera_vertically", text="Y")
-        grid.operator("wm.rotate_counter_clockwise_acaed", text="L")
-        grid.operator("wm.rotate_clockwise", text="R")
-        
         
 
 class SNA_OT_Select_Active_Camera(bpy.types.Operator):
@@ -101,17 +135,31 @@ class SNA_OT_Select_Active_Camera(bpy.types.Operator):
 
 class SNA_OT_Mirror_Camera_Horizontally(bpy.types.Operator):
     bl_idname = "wm.mirror_camera_horizontally"
-    bl_label = "Mirror Camera Horizontally"
-    bl_description = "Invert X Scale"
+    bl_label = "Flip View Horizontally"
+    bl_description = "Flip View Horizontally"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
-        cam = bpy.context.scene.camera
-        #bpy.ops.view3d.view_center_cursor()
-        if cam.scale.x == 1.0:
-            cam.scale.x = -1.0
-        else :
-            cam.scale.x = 1.0
+        window = bpy.context.window
+
+        if window and bpy.context.screen:
+            for area in bpy.context.screen.areas:
+                if area.type == 'VIEW_3D':
+                    region = next(
+                        (r for r in area.regions if r.type == 'WINDOW'),
+                        None,
+                    )
+                    if region:
+                        rv3d = area.spaces.active.region_3d
+                        was_locked = rv3d.lock_rotation
+                        rv3d.lock_rotation = False
+                        try:
+                            with bpy.context.temp_override(
+                                window=window, area=area, region=region
+                            ):
+                                bpy.ops.view3d.view_flip()
+                        finally:
+                            rv3d.lock_rotation = was_locked
         return {"FINISHED"}
 
     def invoke(self, context, event):
@@ -120,16 +168,31 @@ class SNA_OT_Mirror_Camera_Horizontally(bpy.types.Operator):
 
 class SNA_OT_Mirror_Camera_Vertically(bpy.types.Operator):
     bl_idname = "wm.mirror_camera_vertically"
-    bl_label = "Mirror Camera Vertically"
-    bl_description = "Invert Y Scale"
+    bl_label = "Flip View Vertically"
+    bl_description = "Flip View Vertically"
     bl_options = {"REGISTER","UNDO"}
 
     def execute(self, context):
-        cam = bpy.context.scene.camera
-        if cam.scale.y == 1.0:
-            cam.scale.y = -1.0
-        else :
-            cam.scale.y = 1.0
+        window = bpy.context.window
+
+        if window and bpy.context.screen:
+            for area in bpy.context.screen.areas:
+                if area.type == 'VIEW_3D':
+                    region = next(
+                        (r for r in area.regions if r.type == 'WINDOW'),
+                        None,
+                    )
+                    if region:
+                        rv3d = area.spaces.active.region_3d
+                        was_locked = rv3d.lock_rotation
+                        rv3d.lock_rotation = False
+                        try:
+                            with bpy.context.temp_override(
+                                window=window, area=area, region=region
+                            ):
+                                bpy.ops.view3d.view_roll(angle=math.pi, type='ANGLE')
+                        finally:
+                            rv3d.lock_rotation = was_locked
         return {"FINISHED"}
 
     def invoke(self, context, event):
@@ -138,12 +201,26 @@ class SNA_OT_Mirror_Camera_Vertically(bpy.types.Operator):
 
 class SNA_OT_Reset_Camera_Rotation(bpy.types.Operator):
     bl_idname = "wm.reset_camera_rotation"
-    bl_label = "Reset Camera Rotation"
-    bl_description = "Reset Camera Rotation to 0"
+    bl_label = "Reset Roll"
+    bl_description = "Reset Roll"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
-        bpy.context.scene.sna_rotation_slider = 0.0
+        window = bpy.context.window
+        if window:
+            for area in bpy.context.screen.areas:
+                if area.type == 'VIEW_3D':
+                    rv3d = area.spaces.active.region_3d
+                    region = next((r for r in area.regions if r.type == 'WINDOW'), None)
+                    if region:
+                        locked = rv3d.lock_rotation
+                        rv3d.lock_rotation = False
+                        try:
+                            with bpy.context.temp_override(window=window, area=area, region=region):
+                                bpy.ops.view3d.view_roll_set()
+                        finally:
+                            rv3d.lock_rotation = locked
+
         return {"FINISHED"}
 
     def invoke(self, context, event):
@@ -151,26 +228,53 @@ class SNA_OT_Reset_Camera_Rotation(bpy.types.Operator):
 
 class SNA_OT_Rotate_Clockwise(bpy.types.Operator):
     bl_idname = "wm.rotate_clockwise"
-    bl_label = "Rotate Clockwise"
-    bl_description = "Rotate Camera Clockwise"
+    bl_label = "Roll View Right"
+    bl_description = "Roll View Right"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
-        bpy.context.scene.sna_rotation_slider = float(bpy.context.scene.sna_rotation_slider - bpy.context.scene.sna_rotation_steps)
+        window = bpy.context.window
+        if window:
+            for area in bpy.context.screen.areas:
+                if area.type == 'VIEW_3D':
+                    rv3d = area.spaces.active.region_3d
+                    region = next((r for r in area.regions if r.type == 'WINDOW'), None)
+                    if region:
+                        locked = rv3d.lock_rotation
+                        rv3d.lock_rotation = False
+                        try:
+                            with bpy.context.temp_override(window=window, area=area, region=region):
+                                bpy.ops.view3d.view_roll(type='RIGHT')
+                        finally:
+                            rv3d.lock_rotation = locked
+
         return {"FINISHED"}
 
     def invoke(self, context, event):
         return self.execute(context)
 
-
-class SNA_OT_Rotate_Counter_Clockwise_Acaed(bpy.types.Operator):
-    bl_idname = "wm.rotate_counter_clockwise_acaed"
-    bl_label = "Rotate Counter Clockwise"
-    bl_description = "Rotate Camera Counter Clockwise"
+class SNA_OT_Rotate_Counter_Clockwise(bpy.types.Operator):
+    bl_idname = "wm.rotate_counter_clockwise"
+    bl_label = "Roll View Left"
+    bl_description = "Roll View Left"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
-        bpy.context.scene.sna_rotation_slider = float(bpy.context.scene.sna_rotation_slider + bpy.context.scene.sna_rotation_steps)
+        window = bpy.context.window
+        if window:
+            for area in bpy.context.screen.areas:
+                if area.type == 'VIEW_3D':
+                    rv3d = area.spaces.active.region_3d
+                    region = next((r for r in area.regions if r.type == 'WINDOW'), None)
+                    if region:
+                        locked = rv3d.lock_rotation
+                        rv3d.lock_rotation = False
+                        try:
+                            with bpy.context.temp_override(window=window, area=area, region=region):
+                                bpy.ops.view3d.view_roll(type='LEFT')
+                        finally:
+                            rv3d.lock_rotation = locked
+
         return {"FINISHED"}
 
     def invoke(self, context, event):
@@ -526,9 +630,10 @@ classes = [
     SNA_OT_Mirror_Camera_Horizontally,
     SNA_OT_Mirror_Camera_Vertically,
     SNA_OT_Reset_Camera_Rotation,
+    SNA_OT_roll_drag,
     sna_add_to_view3d_pt_tools_active,
     SNA_OT_Rotate_Clockwise,
-    SNA_OT_Rotate_Counter_Clockwise_Acaed,
+    SNA_OT_Rotate_Counter_Clockwise,
     RENDER_OT_co_duplicate_camera,
     CameraOverscanProps,
     SNA_OT_Camera_Action_Switch,
@@ -540,24 +645,13 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
         
-    bpy.types.Scene.sna_rotation_slider = bpy.props.FloatProperty(
-        name='Rotation Slider', default=0.0, step=3, precision=3,
-        update=sna_update_sna_rotation_slider_BF78B
-    )
-    bpy.types.Scene.sna_rotation_steps = bpy.props.FloatProperty(
-        name='Rotation Steps', default=math.radians(45), min=0.0, step=5, precision=2
-    )
     bpy.types.Scene.camera_overscan = PointerProperty(type=CameraOverscanProps)
     bpy.types.Scene.sna_camera_action_switch = bpy.props.BoolProperty(default=False)
     bpy.types.Scene.sna_camera_action_1_name = bpy.props.StringProperty(default='CameraAction')
     bpy.types.Scene.sna_camera_action_2_name = bpy.props.StringProperty(default='CameraOverscan')
     bpy.types.Scene.sna_toggle_overscan_as_well = bpy.props.BoolProperty(default=True)
 
-    bpy.app.handlers.depsgraph_update_pre.append(depsgraph_update_pre_handler_172E3)
-
 def unregister():
-    del bpy.types.Scene.sna_rotation_slider
-    del bpy.types.Scene.sna_rotation_steps
     del bpy.types.Scene.camera_overscan
     del bpy.types.Scene.sna_camera_action_switch
     del bpy.types.Scene.sna_camera_action_1_name
@@ -566,8 +660,6 @@ def unregister():
 
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
-
-    bpy.app.handlers.depsgraph_update_pre.remove(depsgraph_update_pre_handler_172E3)
 
 if __name__ == "__main__":
     register()
