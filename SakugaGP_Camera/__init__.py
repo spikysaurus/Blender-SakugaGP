@@ -3,7 +3,7 @@ bl_info = {
     "author" : "Sadewoo (Spikysaurus)", 
     "description" : "Adds buttons to Roll/Flip View that still works if the View Lock is enabled, Passepartout control, Camera Overscan and Anime Template Importer",
     "blender" : (5, 3, 0),
-    "version" : (0, 1, 2),
+    "version" : (0, 1, 3),
     "location" : "",
     "warning" : "",
     "doc_url": "https://spikysaurus.github.io/", 
@@ -157,7 +157,7 @@ class SNA_OT_Mirror_Camera_Horizontally(bpy.types.Operator):
                             with bpy.context.temp_override(
                                 window=window, area=area, region=region
                             ):
-                                bpy.ops.view3d.view_flip()
+                                bpy.ops.view3d.view_flip(direction='HORIZONTAL')
                         finally:
                             rv3d.lock_rotation = was_locked
         return {"FINISHED"}
@@ -190,7 +190,7 @@ class SNA_OT_Mirror_Camera_Vertically(bpy.types.Operator):
                             with bpy.context.temp_override(
                                 window=window, area=area, region=region
                             ):
-                                bpy.ops.view3d.view_roll(angle=math.pi, type='ANGLE')
+                                bpy.ops.view3d.view_flip(direction='VERTICAL')
                         finally:
                             rv3d.lock_rotation = was_locked
         return {"FINISHED"}

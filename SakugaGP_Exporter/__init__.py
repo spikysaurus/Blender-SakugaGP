@@ -2,8 +2,8 @@ bl_info = {
     "name" : "SakugaGP - Exporter",
     "author" : "Sadewoo (Spikysaurus)", 
     "description" : "Exporter",
-    "blender" : (5, 0, 0),
-    "version" : (0, 2, 1),
+    "blender" : (5, 3, 0),
+    "version" : (0, 2, 2),
     "location" : "",
     "warning" : "",
     "doc_url": "https://spikysaurus.github.io/", 
@@ -11,244 +11,211 @@ bl_info = {
     "category" : "Animation" 
 }
 
-import bpy,os
+import bpy, json, os, uuid
 from bpy.app.handlers import persistent
 import bpy.utils.previews
 
-menu = {'sna_check_rotate': False, }
+#For ORA export
+import tempfile, shutil, zipfile
+import xml.etree.ElementTree as ET
 
-def string_to_icon(value):
-    if value in bpy.types.UILayout.bl_rna.functions["prop"].parameters["icon"].enum_items.keys():
-        return bpy.types.UILayout.bl_rna.functions["prop"].parameters["icon"].enum_items[value].value
-    return string_to_int(value)
+class Main_Layout(bpy.types.Panel):
+    bl_label = ""
+    bl_idname = "Main_Layout"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "SakugaGP"
     
-class SNA_PT_menu_6D4CE(bpy.types.Panel):
-    bl_label = 'Exporter'
-    bl_idname = 'SNA_PT_menu_6D4CE'
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_context = ''
-    bl_category = 'SakugaGP'
-    bl_order = 0
-    bl_ui_units_x=0
+    def draw_header(self, context):
+        layout = self.layout
+        layout.popover('wm.main_popover', text='Exporter', icon="TOOL_SETTINGS")
+    
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
 
-    @classmethod
-    def poll(cls, context):
-        return not (False)
+        header, body = layout.panel("sna_exporter_format", default_closed=False)
+        header.label(text="Format")
+
+        if body:
+            col = body.column(align=True)
+            row = col.row(align=True)
+
+            for operator, label in (
+                ("wm.set_to_mp4", "MP4"),
+                ("wm.set_to_mov", "MOV"),
+                ("wm.set_to_jpg", "JPG"),
+                ("wm.set_to_png", "PNG"),
+                ("wm.set_to_tga", "TGA"),
+            ):
+                row.operator(operator, text=label)
+
+            col.prop(
+                scene.render,
+                "film_transparent",
+                text="Transparent",
+                icon="TEXTURE",
+                toggle=True,
+            )
+            row = col.row(align=True)
+            row.label(text="Antialiasing :")
+
+            buttons = row.row(align=True)
+            buttons.scale_x = 0.7
+            buttons.operator("wm.antialiasing_enable", text="ON")
+            buttons.operator("wm.antialiasing_disable", text="OFF")
+
+        header, body = layout.panel("sna_exporter_keyframes", default_closed=False)
+        header.label(text="Render Keyframes")
+        if body:
+            inner = body.column(align=True)
+            inner.label(text="File naming :")
+            inner.prop(scene, "sna_frame_number_filenames", text="")
+
+            inner = body.column(align=True)
+            inner.label(text="Targets :")
+            inner.prop(scene, "sna_type_target_layer_data", text="",
+                       icon="OUTLINER_DATA_GP_LAYER")
+            inner.prop(scene, "sna_type_which_gp_to_renderexport", text="",
+                       icon="OUTLINER_DATA_GREASEPENCIL")
+                              
+            inner.label(text="Skip Keyframe Types: ")
+            row = inner.row(align=True)
+            row.prop(scene, "sna_skip_keyframe_type",
+                     text="", icon="KEYTYPE_KEYFRAME_VEC", toggle=True)
+            row.prop(scene, "sna_skip_breakdown_type",
+                     text="", icon="KEYTYPE_BREAKDOWN_VEC", toggle=True)
+            row.prop(scene, "sna_skip_moving_hold_type",
+                     text="", icon="KEYTYPE_MOVING_HOLD_VEC", toggle=True)
+            row.prop(scene, "sna_skip_extreme_type",
+                     text="", icon="KEYTYPE_EXTREME_VEC", toggle=True)
+            row.prop(scene, "sna_skip_jitter_type",
+                     text="", icon="KEYTYPE_JITTER_VEC", toggle=True)
+            row.prop(scene, "sna_skip_generated_type",
+                     text="", icon="KEYTYPE_GENERATED_VEC", toggle=True)
+
+            inner.label(text="Render Layer's Keys of:")
+            inner.operator("wm.render_keyframes_all",
+                           text="Target", icon="RENDERLAYERS")
+            inner.operator("wm.render_keyframes_current",
+                           text="Current", icon="RENDERLAYERS")
+
+        header, body = layout.panel("sna_exporter_timesheet", default_closed=False)
+        header.label(text="Export Timesheet")
+
+        if body:
+            inner = body.column(align=True)
+
+            row = inner.row(align=True)
+            row.operator("wm.export_xdts", text="XDTS", icon="SPREADSHEET")
+            row.operator("wm.export_xdts_info", text="", icon="INFO")
+
+            row = inner.row(align=True)
+            row.operator("wm.autosheet", text="AutoSheet Cmd", icon="DUPLICATE")
+            row.operator("wm.autosheet_info", text="", icon="INFO")
+
+        header, body = layout.panel("sna_exporter_file", default_closed=False)
+        header.label(text="Export as File")
+        if body:
+            inner = body.column(align=True)
+            inner.operator("wm.export_ora", text="ORA (Drawpile)",icon="WORLD")
+
+class Main_Popover(bpy.types.Panel):
+    bl_label = "popover"
+    bl_idname = "wm.main_popover"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'WINDOW'
 
     def draw(self, context):
         layout = self.layout
-        col_F0D49 = layout.column(heading='', align=True)
-        col_F0D49.alert = False
-        col_F0D49.enabled = True
-        col_F0D49.active = True
-        col_F0D49.use_property_split = False
-        col_F0D49.use_property_decorate = False
-        col_F0D49.scale_x = 1.0
-        col_F0D49.scale_y = 1.0
-        col_F0D49.alignment = 'Expand'.upper()
-        col_F0D49.operator_context = "INVOKE_DEFAULT" if True else "EXEC_DEFAULT"
-        box_71042 = col_F0D49.box()
-        box_71042.alert = False
-        box_71042.enabled = True
-        box_71042.active = True
-        box_71042.use_property_split = False
-        box_71042.use_property_decorate = False
-        box_71042.alignment = 'Expand'.upper()
-        box_71042.scale_x = 1.0
-        box_71042.scale_y = 1.0
-        if not True: box_71042.operator_context = "EXEC_DEFAULT"
-        col_774E9 = box_71042.column(heading='', align=True)
-        col_774E9.alert = False
-        col_774E9.enabled = True
-        col_774E9.active = True
-        col_774E9.use_property_split = False
-        col_774E9.use_property_decorate = False
-        col_774E9.scale_x = 1.0
-        col_774E9.scale_y = 1.0
-        col_774E9.alignment = 'Expand'.upper()
-        col_774E9.operator_context = "INVOKE_DEFAULT" if True else "EXEC_DEFAULT"
-        box_A33AD = col_774E9.box()
-        box_A33AD.alert = False
-        box_A33AD.enabled = True
-        box_A33AD.active = True
-        box_A33AD.use_property_split = False
-        box_A33AD.use_property_decorate = False
-        box_A33AD.alignment = 'Expand'.upper()
-        box_A33AD.scale_x = 1.0
-        box_A33AD.scale_y = 1.0
-        if not True: box_A33AD.operator_context = "EXEC_DEFAULT"
-        row_F4F45 = box_A33AD.row(heading='', align=True)
-        row_F4F45.alert = False
-        row_F4F45.enabled = True
-        row_F4F45.active = True
-        row_F4F45.use_property_split = False
-        row_F4F45.use_property_decorate = False
-        row_F4F45.scale_x = 1.0
-        row_F4F45.scale_y = 1.0
-        row_F4F45.alignment = 'Expand'.upper()
-        row_F4F45.operator_context = "INVOKE_DEFAULT" if True else "EXEC_DEFAULT"
-        row_F4F45.label(text='Antialiasing :', icon_value=0)
-        row_83B8C = row_F4F45.row(heading='', align=True)
-        row_83B8C.alert = False
-        row_83B8C.enabled = True
-        row_83B8C.active = True
-        row_83B8C.use_property_split = False
-        row_83B8C.use_property_decorate = False
-        row_83B8C.scale_x = 0.699999988079071
-        row_83B8C.scale_y = 1.0
-        row_83B8C.alignment = 'Expand'.upper()
-        row_83B8C.operator_context = "INVOKE_DEFAULT" if True else "EXEC_DEFAULT"
-        op = row_83B8C.operator('wm.add_antialiasing_b88d6', text='ON', icon_value=0, emboss=True, depress=False)
-        op = row_83B8C.operator('wm.remove_antialiasing_bb2ae', text='OFF', icon_value=0, emboss=True, depress=False)
-        box_056FA = col_774E9.box()
-        box_056FA.alert = False
-        box_056FA.enabled = True
-        box_056FA.active = True
-        box_056FA.use_property_split = False
-        box_056FA.use_property_decorate = False
-        box_056FA.alignment = 'Expand'.upper()
-        box_056FA.scale_x = 1.0
-        box_056FA.scale_y = 1.0
-        if not True: box_056FA.operator_context = "EXEC_DEFAULT"
-        col_26941 = box_056FA.column(heading='', align=True)
-        col_26941.alert = False
-        col_26941.enabled = True
-        col_26941.active = True
-        col_26941.use_property_split = False
-        col_26941.use_property_decorate = False
-        col_26941.scale_x = 1.0
-        col_26941.scale_y = 1.0
-        col_26941.alignment = 'Expand'.upper()
-        col_26941.operator_context = "INVOKE_DEFAULT" if True else "EXEC_DEFAULT"
-        col_26941.label(text='Set render to :', icon_value=0)
-        row_92215 = col_26941.row(heading='', align=True)
-        row_92215.alert = False
-        row_92215.enabled = True
-        row_92215.active = True
-        row_92215.use_property_split = False
-        row_92215.use_property_decorate = False
-        row_92215.scale_x = 1.0
-        row_92215.scale_y = 1.0
-        row_92215.alignment = 'Expand'.upper()
-        row_92215.operator_context = "INVOKE_DEFAULT" if True else "EXEC_DEFAULT"
-        op = row_92215.operator('wm.set_to_mp4_4fc1e', text='MP4', icon_value=0, emboss=True, depress=False)
-        op = row_92215.operator('wm.set_to_mov_4c792', text='MOV', icon_value=0, emboss=True, depress=False)
-        op = row_92215.operator('wm.set_to_jpg_67847', text='JPG', icon_value=0, emboss=True, depress=False)
-        op = row_92215.operator('wm.set_to_png_9c466', text='PNG', icon_value=0, emboss=True, depress=False)
-        op = row_92215.operator('wm.set_to_tga_fd0a3', text='TGA', icon_value=0, emboss=True, depress=False)
-        col_26941.prop(bpy.context.scene.render, 'film_transparent', text='Transparent', icon_value=string_to_icon('TEXTURE'), emboss=True, toggle=True)
-        box_A9121 = col_F0D49.box()
-        box_A9121.alert = False
-        box_A9121.enabled = True
-        box_A9121.active = True
-        box_A9121.use_property_split = False
-        box_A9121.use_property_decorate = False
-        box_A9121.alignment = 'Expand'.upper()
-        box_A9121.scale_x = 1.0
-        box_A9121.scale_y = 1.0
-        if not True: box_A9121.operator_context = "EXEC_DEFAULT"
-        box_A9121.label(text='Render Keyframes :', icon_value=0)
-        box_A9121.prop(bpy.context.scene, 'sna_frame_number_filenames', text='Name', icon_value=0, emboss=True)
-        box_667C9 = box_A9121.box()
-        box_667C9.alert = False
-        box_667C9.enabled = True
-        box_667C9.active = True
-        box_667C9.use_property_split = False
-        box_667C9.use_property_decorate = False
-        box_667C9.alignment = 'Expand'.upper()
-        box_667C9.scale_x = 1.0
-        box_667C9.scale_y = 1.0
-        if not True: box_667C9.operator_context = "EXEC_DEFAULT"
-        col_8ED43 = box_667C9.column(heading='', align=True)
-        col_8ED43.alert = False
-        col_8ED43.enabled = True
-        col_8ED43.active = True
-        col_8ED43.use_property_split = False
-        col_8ED43.use_property_decorate = False
-        col_8ED43.scale_x = 1.0
-        col_8ED43.scale_y = 1.0
-        col_8ED43.alignment = 'Expand'.upper()
-        col_8ED43.operator_context = "INVOKE_DEFAULT" if True else "EXEC_DEFAULT"
-        GPData = bpy.context.scene.sna_type_which_gp_to_renderexport
-        col_8ED43.prop(bpy.context.scene, 'sna_type_target_layer_data', text='', icon_value=string_to_icon('OUTLINER_DATA_GP_LAYER'), emboss=True)
-        col_8ED43.prop(bpy.context.scene, 'sna_type_which_gp_to_renderexport', text='', icon_value=string_to_icon('OUTLINER_DATA_GREASEPENCIL'), emboss=True)
-        op = col_8ED43.operator('wm.render_all_keyframes__b07bc', text=str('Render '+'('+GPData+')'), icon_value=string_to_icon('RENDERLAYERS'), emboss=True, depress=False)
-        op = col_8ED43.operator('wm.render_layer_keyframes_default_ec843', text='Render Current Layer', icon_value=string_to_icon('RENDERLAYERS'), emboss=True, depress=False)
-        op = col_8ED43.operator('wm.export_xdts_457ec', text='Export XDTS', icon_value=string_to_icon('SPREADSHEET'), emboss=True, depress=False)
-        op = col_8ED43.operator('wm.copy_text_commands', text='Copy Commands', icon_value=string_to_icon('DUPLICATE'), emboss=True, depress=False)
-#        col_E0D27.prop(bpy.context.scene, 'sna_skip_extreme_type', text='Skip Extreme Keyframe', icon_value=0, emboss=True)
+        col = layout.column(align=True)
+        layout.operator("wm.open_export_folder",text="Open Export Path", icon="FILE_FOLDER",)
 
-class SNA_Copy_Text_Commands(bpy.types.Operator):
-    """Copy GP layer 'data' frames as text command, paste this command to auto-sheet : https://moaang.github.io/auto-sheet/"""
-    bl_idname = "wm.copy_text_commands"
+
+class Open_Export_Folder(bpy.types.Operator):
+    bl_idname = "wm.open_export_folder"
+    bl_label = "Open Export Folder"
+    bl_description = "Open the export folder"
+
+    def execute(self, context):
+        export_dir = os.path.join(bpy.path.abspath("//"), "export")
+        os.makedirs(export_dir, exist_ok=True)
+        bpy.ops.wm.path_open(filepath=export_dir)
+        return {"FINISHED"}
+
+class Export_autosheet(bpy.types.Operator):
+    """Copy GP layer 'data' frames as text commands for auto-sheet."""
+    bl_idname = "wm.autosheet"
     bl_label = "Copy GP Layer Data"
 
     def execute(self, context):
         output_lines = []
-        scene = context.scene
-        
-        GPData = bpy.context.scene.sna_type_which_gp_to_renderexport
-        TargetLayerData = bpy.context.scene.sna_type_target_layer_data
-        layers = []
-        for obj_name in GPData.split(','):
-            obj_name = obj_name.strip()  # remove whitespace
-            if obj_name in bpy.data.objects:
-                layers.append(bpy.data.objects[obj_name])
-                
-        for obj in layers:
-            if TargetLayerData in obj.data.layers:
-                layer = obj.data.layers[TargetLayerData]
-                frames = layer.frames
-                line = obj.name + ": "
+        object_names = context.scene.sna_type_which_gp_to_renderexport
+        target_layer = context.scene.sna_type_target_layer_data
 
-                sorted_frames = sorted(frames, key=lambda f: f.frame_number)
+        for name in map(str.strip, object_names.split(",")):
+            obj = bpy.data.objects.get(name)
+            if not obj or target_layer not in obj.data.layers:
+                continue
 
-                prev_frame = None
-                count = 0
-                for f in sorted_frames:
-                    # Fill gaps with 'n'
-                    if prev_frame is not None and f.frame_number > prev_frame + 1:
-                        gap = f.frame_number - prev_frame - 1
-                        line += " " + " ".join(["n"] * gap)
+            tokens = [f"{obj.name}:"]
+            previous_frame = None
+            count = 0
 
-                    # Encode keyframe type
-                    if f.keyframe_type == 'KEYFRAME':
-                        count += 1
-                        line += " " + str(count)
-                    elif f.keyframe_type == 'BREAKDOWN':
-                        line += " dot"
-                    elif f.keyframe_type == 'EXTREME':
-                        line += " x"
-                    elif f.keyframe_type == 'MOVING_HOLD':
-                        line += " _"
-                    elif f.keyframe_type == 'GENERATED':
-                        line += " rep"
+            for frame in sorted(
+                obj.data.layers[target_layer].frames,
+                key=lambda f: f.frame_number,
+            ):
+                number = frame.frame_number
 
-                    prev_frame = f.frame_number
+                if previous_frame is not None:
+                    tokens.extend(["n"] * (number - previous_frame - 1))
 
-                output_lines.append(line.strip())
+                token = {
+                    "BREAKDOWN": "dot",
+                    "EXTREME": "x",
+                    "MOVING_HOLD": "_",
+                    "GENERATED": "rep",
+                }.get(frame.keyframe_type)
 
-        # Write to Text datablock
-        if "GP_Layer_Data" not in bpy.data.texts:
+                if frame.keyframe_type == "KEYFRAME":
+                    count += 1
+                    token = str(count)
+
+                if token:
+                    tokens.append(token)
+
+                previous_frame = number
+
+            output_lines.append(" ".join(tokens))
+
+        textblock = bpy.data.texts.get("GP_Layer_Data")
+        if textblock is None:
             textblock = bpy.data.texts.new("GP_Layer_Data")
-        else:
-            textblock = bpy.data.texts["GP_Layer_Data"]
 
         textblock.clear()
-        for line in output_lines:
-            textblock.write(line + "\n")
-
-        # Copy to clipboard
-        clipboard_text = "\n".join(output_lines)
-        bpy.context.window_manager.clipboard = clipboard_text
+        textblock.write("".join(line + "\n" for line in output_lines))
+        context.window_manager.clipboard = "\n".join(output_lines)
 
         self.report({'INFO'}, "Frame data copied to Text Editor and clipboard")
         return {'FINISHED'}
 
+class Export_autosheet_info(bpy.types.Operator):
+    bl_idname = "wm.autosheet_info"
+    bl_label = "Auto-Sheet Information"
 
-class SNA_OT_Set_To_Mp4_4Fc1E(bpy.types.Operator):
-    bl_idname = "wm.set_to_mp4_4fc1e"
+    def invoke(self, context, event):
+        return context.window_manager.invoke_popup(self, width=260)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator("wm.url_open", text="Open auto-sheet website", icon="URL").url = "https://moaang.github.io/auto-sheet/"
+        
+    def execute(self, context):
+        return {"FINISHED"}
+    
+class Render_Set_To_Mp4(bpy.types.Operator):
+    bl_idname = "wm.set_to_mp4"
     bl_label = "Set to MP4"
     bl_description = "Set output setting to MP4"
     bl_options = {"REGISTER", "UNDO"}
@@ -267,8 +234,8 @@ class SNA_OT_Set_To_Mp4_4Fc1E(bpy.types.Operator):
         return self.execute(context)
 
 
-class SNA_OT_Set_To_Mov_4C792(bpy.types.Operator):
-    bl_idname = "wm.set_to_mov_4c792"
+class Render_Set_To_Mov(bpy.types.Operator):
+    bl_idname = "wm.set_to_mov"
     bl_label = "Set to MOV"
     bl_description = "Set output setting to MOV (RGBA)"
     bl_options = {"REGISTER", "UNDO"}
@@ -290,8 +257,8 @@ class SNA_OT_Set_To_Mov_4C792(bpy.types.Operator):
         return self.execute(context)
 
 
-class SNA_OT_Set_To_Png_9C466(bpy.types.Operator):
-    bl_idname = "wm.set_to_png_9c466"
+class Render_Set_To_Png(bpy.types.Operator):
+    bl_idname = "wm.set_to_png"
     bl_label = "Set to PNG"
     bl_description = "Set output setting to PNG"
     bl_options = {"REGISTER", "UNDO"}
@@ -310,152 +277,8 @@ class SNA_OT_Set_To_Png_9C466(bpy.types.Operator):
     def invoke(self, context, event):
         return self.execute(context)
 
-
-class SNA_OT_Render_Layer_Keyframes_Default_Ec843(bpy.types.Operator):
-    bl_idname = "wm.render_layer_keyframes_default_ec843"
-    bl_label = "Render Layer Keyframes (Default)"
-    bl_description = "Only render current layer's keyframes"
-    bl_options = {"REGISTER", "UNDO"}
-
-    def execute(self, context):
-        str_filename = bpy.context.scene.sna_frame_number_filenames
-        frames = []
-        scene = bpy.context.scene
-        scene.render.image_settings.media_type = "IMAGE"
-        obj = bpy.context.object
-        frmt = scene.render.image_settings.file_format
-        fp = scene.render.filepath  # Get existing output path
-        #scene.render.image_settings.file_format = 'PNG'  # Set output format to .png
-        scene.render.image_settings.file_format = frmt
-        if scene.render.film_transparent == True:
-            scene.render.image_settings.color_mode = 'RGBA'
-        else:
-            scene.render.image_settings.color_mode = 'RGB'
-        if obj.type == 'GREASEPENCIL':
-        #    print(obj.data.layers.active)
-            for i in obj.data.layers.active.frames:
-                path = bpy.context.blend_data.filepath
-                frames.append(int(i.frame_number))
-            filename_number = 0
-            for frame_nr in frames:
-                scene.frame_set(frame_nr)  # Set current frame to the desired frame
-                if str_filename == 'Counting Numbers':
-                    filename_number += 1
-                    scene.render.filepath = fp + str(filename_number)
-                elif str_filename == 'GP name + Counting Numbers':
-                    filename_number += 1
-                    scene.render.filepath = fp + obj.name + "_" + str(filename_number).zfill(4)
-                elif str_filename == 'Frame Numbers':
-                    scene.render.filepath = fp + str(frame_nr)
-                elif str_filename == 'GP name + Frame Numbers':
-                    scene.render.filepath = fp + obj.name + "_" + str(frame_nr).zfill(4)
-        #        scene.render.filepath = fp + "_" + str(frame_nr).zfill(4)  # Set output path to avoid overwriting
-                bpy.ops.render.render(write_still=True)  # Render still image
-            # Restore the original filepath
-            scene.render.filepath = fp
-        else:
-            self.report({'ERROR'}, 'Select a Grease Pencil Layer !')
-        return {"FINISHED"}
-
-    def invoke(self, context, event):
-        return self.execute(context)
-
-
-
-class SNA_OT_Export_Xdts_457Ec(bpy.types.Operator):
-    bl_idname = "wm.export_xdts_457ec"
-    bl_label = "Export XDTS"
-    bl_description = "Export Grease Pencils Data's first layer keyframes to XDTS"
-    bl_options = {"REGISTER", "UNDO"}
-
-    def execute(self, context):
-        
-        import json
-        header = "" 
-        GPData = bpy.context.scene.sna_type_which_gp_to_renderexport
-        layers = GPData.split(',');
-        layers_id = []
-        dict = {}
-        duration = bpy.context.scene.frame_end # total duration (frames)
-        fieldIds = [0,3,5]
-        _tracks = {}
-        _trackNo = layers_id
-        timetables_data = []
-        
-        #-------------------------
-        #for x in bpy.data.objects:
-        #    if x.type == "GREASEPENCIL":
-        #        layers.append(x.name)
-        for i in enumerate(layers):
-            layers_id.append(i[0])
-        #-------------------------
-        dict["header"] = {"cut":0,"scene":0}
-        dict["timeTables"] = []
-        _df = {"duration":duration}
-        dict["timeTables"].append(_df)
-        _fields = []
-        _df["fields"] = _fields
-        _ft = {"fieldId":fieldIds[0]}
-        _fields.append(_ft)
-        _tracks = []
-        _ft["tracks"]= _tracks
-        _tf={}
-        frames_list= []
-        #bpy.data.grease_pencils_v3['GPencil.001'].layers['a'].frames
-        gg = -1
-        for l in layers:
-            gg += 1
-            for g in bpy.data.grease_pencils:
-                if g.name == str(l):
-                    _tf = {"trackNo":int(gg)}
-                    _tf["frames"] = []
-                    _tracks.append(_tf)
-                    tt = 0
-                    k = {str(g.name) : []}
-                    frames_list.append(k)
-                    TargetLayerData = bpy.context.scene.sna_type_target_layer_data
-                    TLD = g.layers.get(TargetLayerData)
-                    
-                    for e in TLD.frames:
-                        if e.keyframe_type == "KEYFRAME":
-                            tt += 1
-                            _frames = { "data": [{ "id": 0,"values": [str(tt)] }]}
-                        elif e.keyframe_type == "BREAKDOWN":
-                            _frames = { "data": [{ "id": 0,"values": ["SYMBOL_TICK_1"] }]}
-                        elif e.keyframe_type == "JITTER":
-                            _frames = { "data": [{ "id": 0,"values": ["SYMBOL_TICK_2"] }]}
-                        elif e.keyframe_type == "MOVING_HOLD":
-                            _frames = { "data": [{ "id": 0,"values": ["SYMBOL_HYPHEN"] }]}
-                        elif e.keyframe_type == "EXTREME":
-                            _frames = { "data": [{ "id": 0,"values": ["SYMBOL_NULL_CELL"] }]}
-                        kk = e.frame_number
-                        _frames["frame"] = int(kk) - 1
-                        _tf["frames"].append(_frames)
-                    _frames = { "data": [{ "id": 0,"values": ["SYMBOL_NULL_CELL"] }]}    
-                    _frames["frame"] = bpy.context.scene.frame_end
-                    _tf["frames"].append(_frames)
-        _df["name"] = header
-        _df["timeTableHeaders"] = []
-        _fn = {"fieldId":0}
-        _fn["names"] = layers
-        _df["timeTableHeaders"].append(_fn)
-        dict["version"] = 5
-        js = json.dumps(dict)
-        filename = "Timesheet"
-        filepath = "//"
-        abs_filepath = bpy.path.abspath(filepath) # returns the absolute path
-        if not os.path.isdir(str(abs_filepath+"export")): # checks whether the directory exists
-            os.mkdir(str(abs_filepath+"export")) # if it does not yet exist, makes it
-        fp = open(bpy.path.abspath("//"+"export/"+str(filename)+".xdts"), 'w')
-        fp.write("exchangeDigitalTimeSheet Save Data"+js)
-        fp.close()
-        return {"FINISHED"}
-
-    def invoke(self, context, event):
-        return self.execute(context)
-
-class SNA_OT_Set_To_Tga_Fd0A3(bpy.types.Operator):
-    bl_idname = "wm.set_to_tga_fd0a3"
+class Render_Set_To_Tga(bpy.types.Operator):
+    bl_idname = "wm.set_to_tga"
     bl_label = "Set to TGA"
     bl_description = "Set output setting to TGA"
     bl_options = {"REGISTER", "UNDO"}
@@ -473,121 +296,9 @@ class SNA_OT_Set_To_Tga_Fd0A3(bpy.types.Operator):
 
     def invoke(self, context, event):
         return self.execute(context)
-
-
-class SNA_OT_Render_All_Keyframes__B07Bc(bpy.types.Operator):
-    bl_idname = "wm.render_all_keyframes__b07bc"
-    bl_label = "Render All Keyframes "
-    bl_description = "Render All Keyframes from all GPData you typed"
-    bl_options = {"REGISTER", "UNDO"}
-
-    def execute(self, context):
-        
-        str_filename = bpy.context.scene.sna_frame_number_filenames
-        skip_extreme = bpy.context.scene.sna_skip_extreme_type
-        filepath = "//"
-        abs_filepath = bpy.path.abspath(filepath) # returns the absolute path
-        if not os.path.isdir(str(abs_filepath+"export")): # checks whether the directory exists
-            os.mkdir(str(abs_filepath+"export")) # if it does not yet exist, makes it
-        GPData = bpy.context.scene.sna_type_which_gp_to_renderexport
-        layers = GPData.split(',');
-        for l in layers:
-            for a in bpy.data.objects:
-                for b in layers:
-                    bpy.data.objects[str(b)].hide_render = True
-                bpy.data.objects[str(l)].hide_render = False
-        #        print(bpy.data.objects[str(a.name)].name,' = ',bpy.data.objects[str(a.name)].hide_render)
-                scene = bpy.context.scene
-                if str_filename == 'Counting Numbers' or str_filename == 'Frame Numbers' :
-                    filename = ''
-                elif str_filename == 'GP name + Counting Numbers' or str_filename == 'GP name + Frame Numbers' : 
-                    filename = str(l)
-                fp = abs_filepath+"export"+"/"+str(l)+"/"+filename  # Get existing output path
-                frmt = scene.render.image_settings.file_format
-                scene.render.image_settings.file_format = frmt #PNG
-                if scene.render.film_transparent == True:
-                    scene.render.image_settings.color_mode = 'RGBA'
-                else:
-                    scene.render.image_settings.color_mode = 'RGB'
-            for b in bpy.data.objects:  
-                frames = []
-                
-                obj = bpy.data.objects[str(b.name)]
-                if obj.type == 'GREASEPENCIL':
-                    # Get the target layer by name
-                    TargetLayerData = bpy.context.scene.sna_type_target_layer_data
-                    TLD = obj.data.layers.get(TargetLayerData)
-                    if TLD:  # Ensure the layer exists
-                        for frame in TLD.frames:
-                            if skip_extreme and frame.keyframe_type == "EXTREME":
-                                pass
-                            else:
-                                frames.append(frame.frame_number)
-
-                    if obj.hide_render == False:
-        #                print(frames)
-                        filename_number = 0
-                        for frame_nr in frames:
-                            if not os.path.isdir(str(abs_filepath+"export"+"/"+str(l))): # checks whether the directory exists
-                                os.mkdir(str(abs_filepath+"export"+"/"+str(l))) # if it does not yet exist, makes it
-                            scene.frame_set(frame_nr)  # Set current frame to the desired frame
-                            if str_filename == 'Counting Numbers':
-                                filename_number += 1
-                                scene.render.filepath = abs_filepath+"export"+"/"+str(l)+"/"+str(filename_number)
-                            elif str_filename == 'GP name + Counting Numbers':
-                                filename_number += 1
-                                scene.render.filepath = fp +  "_" + str(filename_number).zfill(4)
-                            elif str_filename == 'Frame Numbers':
-                                scene.render.filepath = abs_filepath+"export"+"/"+str(l)+"/"+str(frame_nr)
-                            elif str_filename == 'GP name + Frame Numbers':
-                                scene.render.filepath = fp + "_" + str(frame_nr).zfill(4)
-                            bpy.ops.render.render(write_still=True)  # Render still image
-                        # Restore the original filepath
-                        scene.render.filepath = fp
-                    else:
-                        pass
-        return {"FINISHED"}
-
-    def invoke(self, context, event):
-        return self.execute(context)
-
-
-class SNA_OT_Add_Antialiasing_B88D6(bpy.types.Operator):
-    bl_idname = "wm.add_antialiasing_b88d6"
-    bl_label = "Add Antialiasing"
-    bl_description = ""
-    bl_options = {"REGISTER", "UNDO"}
-
-    def execute(self, context):
-        bpy.context.scene.grease_pencil_settings.antialias_threshold_render = 1.0
-        bpy.context.scene.grease_pencil_settings.antialias_threshold = 1.0
-        bpy.context.scene.render.dither_intensity = 1.0
-        bpy.context.scene.grease_pencil_settings.aa_samples = 8
-        return {"FINISHED"}
-
-    def invoke(self, context, event):
-        return self.execute(context)
-
-
-class SNA_OT_Remove_Antialiasing_Bb2Ae(bpy.types.Operator):
-    bl_idname = "wm.remove_antialiasing_bb2ae"
-    bl_label = "Remove Antialiasing"
-    bl_description = ""
-    bl_options = {"REGISTER", "UNDO"}
-
-    def execute(self, context):
-        bpy.context.scene.grease_pencil_settings.antialias_threshold_render = 0.0
-        bpy.context.scene.grease_pencil_settings.antialias_threshold = 0.0
-        bpy.context.scene.render.dither_intensity = 0.0
-        bpy.context.scene.grease_pencil_settings.aa_samples = 1
-        return {"FINISHED"}
-
-    def invoke(self, context, event):
-        return self.execute(context)
-
-
-class SNA_OT_Set_To_Jpg_67847(bpy.types.Operator):
-    bl_idname = "wm.set_to_jpg_67847"
+    
+class Render_Set_To_Jpg(bpy.types.Operator):
+    bl_idname = "wm.set_to_jpg"
     bl_label = "Set to JPG"
     bl_description = "Set output setting to JPG"
     bl_options = {"REGISTER", "UNDO"}
@@ -603,56 +314,532 @@ class SNA_OT_Set_To_Jpg_67847(bpy.types.Operator):
 
     def invoke(self, context, event):
         return self.execute(context)
+    
+class Render_Keyframes_current(bpy.types.Operator):
+    bl_idname = "wm.render_keyframes_current"
+    bl_label = "Render Layer Keyframes (Default)"
+    bl_description = (
+        "Render the active layer's keyframes without hiding other objects"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        scene = context.scene
+        obj = context.object
+
+        if not obj or obj.type != "GREASEPENCIL":
+            self.report({"ERROR"}, "Select a Grease Pencil object!")
+            return {"CANCELLED"}
+
+        naming = scene.sna_frame_number_filenames
+
+        skip_types = {
+            keyframe_type
+            for keyframe_type, prop_name in {
+                "KEYFRAME": "sna_skip_keyframe_type",
+                "BREAKDOWN": "sna_skip_breakdown_type",
+                "MOVING_HOLD": "sna_skip_moving_hold_type",
+                "EXTREME": "sna_skip_extreme_type",
+                "JITTER": "sna_skip_jitter_type",
+                "GENERATED": "sna_skip_generated_type",
+            }.items()
+            if getattr(scene, prop_name, False)
+        }
+
+        layer = obj.data.layers.active
+        if not layer:
+            self.report({"ERROR"}, "The Grease Pencil object has no active layer!")
+            return {"CANCELLED"}
+
+        frames = sorted(
+            (
+                frame
+                for frame in layer.frames
+                if frame.keyframe_type not in skip_types
+            ),
+            key=lambda frame: frame.frame_number,
+        )
+
+        if not frames:
+            self.report({"WARNING"}, "No keyframes match the current skip settings.")
+            return {"CANCELLED"}
+
+        export_dir = os.path.join(
+            bpy.path.abspath("//"),
+            "export",
+            obj.name,
+        )
+        os.makedirs(export_dir, exist_ok=True)
+
+        scene.render.image_settings.media_type = "IMAGE"
+        scene.render.image_settings.color_mode = (
+            "RGBA" if scene.render.film_transparent else "RGB"
+        )
+
+        original_filepath = scene.render.filepath
+
+        try:
+            for index, frame in enumerate(frames, start=1):
+                frame_number = frame.frame_number
+                scene.frame_set(frame_number)
+
+                if naming == "Counting Numbers":
+                    filename = str(index)
+                elif naming == "GP name + Counting Numbers":
+                    filename = f"{obj.name}_{str(index).zfill(4)}"
+                elif naming == "Frame Numbers":
+                    filename = str(frame_number)
+                elif naming == "GP name + Frame Numbers":
+                    filename = f"{obj.name}_{str(frame_number).zfill(4)}"
+                else:
+                    filename = f"{obj.name}_{str(frame_number).zfill(4)}"
+
+                scene.render.filepath = os.path.join(export_dir, filename)
+                bpy.ops.render.render(write_still=True)
+        finally:
+            scene.render.filepath = original_filepath
+
+        return {"FINISHED"}
+
+    def invoke(self, context, event):
+        return self.execute(context)
+
+
+class Render_Keyframes_all(bpy.types.Operator):
+    bl_idname = "wm.render_keyframes_all"
+    bl_label = "Render All Keyframes"
+    bl_description = (
+        "Render keyframe data from the target layer in the selected Grease Pencil "
+        "objects, hiding other listed objects during rendering"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        scene = context.scene
+        filename_mode = scene.sna_frame_number_filenames
+
+        skip_types = {
+            keyframe_type
+            for keyframe_type, prop_name in {
+                "KEYFRAME": "sna_skip_keyframe_type",
+                "BREAKDOWN": "sna_skip_breakdown_type",
+                "MOVING_HOLD": "sna_skip_moving_hold_type",
+                "EXTREME": "sna_skip_extreme_type",
+                "JITTER": "sna_skip_jitter_type",
+                "GENERATED": "sna_skip_generated_type",
+            }.items()
+            if getattr(scene, prop_name, False)
+        }
+
+        layers = [
+            name.strip()
+            for name in scene.sna_type_which_gp_to_renderexport.split(",")
+            if name.strip()
+        ]
+        target_layer = scene.sna_type_target_layer_data
+
+        export_dir = os.path.join(bpy.path.abspath("//"), "export")
+        os.makedirs(export_dir, exist_ok=True)
+
+        use_gp_name = filename_mode.startswith("GP name +")
+        use_count = filename_mode.endswith("Counting Numbers")
+
+        for layer_name in layers:
+            # Hide other listed objects while rendering this object.
+            for name in layers:
+                obj_to_hide = bpy.data.objects.get(name)
+                if obj_to_hide:
+                    obj_to_hide.hide_render = (name != layer_name)
+
+            obj = bpy.data.objects.get(layer_name)
+            if not obj or obj.type != "GREASEPENCIL":
+                continue
+
+            layer_dir = os.path.join(export_dir, layer_name)
+            os.makedirs(layer_dir, exist_ok=True)
+
+            gp_layer = obj.data.layers.get(target_layer)
+            if not gp_layer:
+                continue
+
+            frames = [
+                frame.frame_number
+                for frame in gp_layer.frames
+                if frame.keyframe_type not in skip_types
+            ]
+
+            count = 0
+            for frame_nr in frames:
+                scene.frame_set(frame_nr)
+                count += 1
+
+                if use_count:
+                    number = str(count).zfill(4) if use_gp_name else str(count)
+                else:
+                    number = str(frame_nr).zfill(4) if use_gp_name else str(frame_nr)
+
+                prefix = f"{layer_name}_" if use_gp_name else ""
+                scene.render.filepath = os.path.join(
+                    layer_dir,
+                    prefix + number,
+                )
+                bpy.ops.render.render(write_still=True)
+
+        return {"FINISHED"}
+
+    def invoke(self, context, event):
+        return self.execute(context)
+
+
+class Export_xdts(bpy.types.Operator):
+    bl_idname = "wm.export_xdts"
+    bl_label = "Export XDTS"
+    bl_description = "Export Grease Pencils Data's first layer keyframes to XDTS"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+
+        scene = context.scene
+        names = scene.sna_type_which_gp_to_renderexport.split(",")
+        target_layer = scene.sna_type_target_layer_data
+        end = scene.frame_end
+
+        symbols = {
+            "BREAKDOWN": "SYMBOL_TICK_1",
+            "JITTER": "SYMBOL_TICK_2",
+            "MOVING_HOLD": "SYMBOL_HYPHEN",
+            "EXTREME": "SYMBOL_NULL_CELL",
+        }
+        tracks = []
+
+        for track_no, name in enumerate(names):
+            gp = bpy.data.grease_pencils.get(name)
+            layer = gp.layers.get(target_layer) if gp else None
+            if not layer:
+                continue
+
+            frames, count = [], 0
+            for frame in layer.frames:
+                if frame.keyframe_type == "KEYFRAME":
+                    count += 1
+                    value = str(count)
+                else:
+                    value = symbols.get(frame.keyframe_type)
+                    if value is None:
+                        continue
+
+                frames.append({
+                    "data": [{"id": 0, "values": [value]}],
+                    "frame": int(frame.frame_number) - 1,
+                })
+
+            frames.append({
+                "data": [{"id": 0, "values": ["SYMBOL_NULL_CELL"]}],
+                "frame": end,
+            })
+            tracks.append({"trackNo": track_no, "frames": frames})
+
+        data = {
+            "header": {"cut": 0, "scene": 0},
+            "timeTables": [{
+                "duration": end,
+                "fields": [{"fieldId": 0, "tracks": tracks}],
+                "name": "",
+                "timeTableHeaders": [{"fieldId": 0, "names": names}],
+            }],
+            "version": 5,
+        }
+
+        export_dir = bpy.path.abspath("//export")
+        os.makedirs(export_dir, exist_ok=True)
+        filepath = os.path.join(export_dir, "Timesheet.xdts")
+
+        with open(filepath, "w") as file:
+            file.write("exchangeDigitalTimeSheet Save Data" + json.dumps(data))
+
+        return {"FINISHED"}
+
+    def invoke(self, context, event):
+        return self.execute(context)
+
+class Export_xdts_info(bpy.types.Operator):
+    bl_idname = "wm.export_xdts_info"
+    bl_label = "XDTS Information"
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_popup(self, width=260)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.label(text="BREAKDOWN : SYMBOL_TICK_1")
+        layout.label(text="JITTER : SYMBOL_TICK_2")
+        layout.label(text="MOVING_HOLD : SYMBOL_HYPHEN")
+        layout.label(text="EXTREME : SYMBOL_NULL_CELL")
+
+    def execute(self, context):
+        return {"FINISHED"}
+
+class Export_ora(bpy.types.Operator):
+    bl_idname = "wm.export_ora"
+    bl_label = "Export Keyframes as Drawpile ORA"
+    bl_description = "Export selected Grease Pencil keyframes to Drawpile ORA"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        scene, render = context.scene, context.scene.render
+        out_dir = bpy.path.abspath("//export")
+        os.makedirs(out_dir, exist_ok=True)
+
+        names = [n.strip() for n in scene.sna_type_which_gp_to_renderexport.split(",") if n.strip()]
+        target, skip_extreme = scene.sna_type_target_layer_data, scene.sna_skip_extreme_type
+        selected = []
+
+        for name in names:
+            obj = bpy.data.objects.get(name)
+            layer = obj.data.layers.get(target) if obj and obj.type == "GREASEPENCIL" else None
+            if layer:
+                frames = sorted({
+                    int(f.frame_number) for f in layer.frames
+                    if not (skip_extreme and f.keyframe_type == "EXTREME")
+                })
+                if frames:
+                    selected.append((obj.name, obj, frames))
+
+        if not selected:
+            self.report({"WARNING"}, "No matching Grease Pencil keyframes")
+            return {"CANCELLED"}
+
+        saved = (
+            scene.frame_current, render.filepath,
+            render.image_settings.file_format, render.image_settings.color_mode,
+            {o: o.hide_render for o in bpy.data.objects},
+        )
+        temp = tempfile.mkdtemp(prefix="ora_", dir=out_dir)
+        dp = "http://drawpile.net/"
+        ET.register_namespace("drawpile", dp)
+
+        try:
+            render.image_settings.file_format = "PNG"
+            render.image_settings.color_mode = "RGBA"
+            rendered, render_no = [], 0
+
+            for name, obj, frames in selected:
+                for other in bpy.data.objects:
+                    if other.type == "GREASEPENCIL":
+                        other.hide_render = other != obj
+
+                entries = []
+                for frame in frames:
+                    scene.frame_set(frame)
+                    render_no += 1
+                    path = os.path.join(temp, f"render_{render_no:04d}.png")
+                    render.filepath = path
+                    bpy.ops.render.render(write_still=True)
+
+                    if not os.path.isfile(path) and os.path.isfile(path + ".png"):
+                        path += ".png"
+                    if not os.path.isfile(path):
+                        raise RuntimeError(f"PNG was not created: {path}")
+                    entries.append({"frame": frame, "path": path})
+
+                rendered.append((name, entries))
+
+            width = render.resolution_x * render.resolution_percentage // 100
+            height = render.resolution_y * render.resolution_percentage // 100
+            root = ET.Element(
+                "image", w=str(width), h=str(height), version="0.0.6",
+                xres="72", yres="72",
+            )
+            root.set(f"{{{dp}}}framerate", "24")
+            root.set(f"{{{dp}}}framefrac", "0")
+            stack = ET.SubElement(root, "stack")
+
+            folders = {}
+            for name, entries in reversed(rendered):
+                folder = ET.SubElement(
+                    stack, "stack", opacity="1.0000",
+                    name=name, isolation="isolate",
+                )
+                folders[name] = folder
+
+                for number, entry in enumerate(entries, start=1):
+                    key_group = ET.SubElement(
+                        folder, "stack", opacity="1.0000",
+                        name=f"Key {number}", isolation="isolate",
+                    )
+                    entry["layer_element"] = ET.SubElement(
+                        key_group, "layer", src="", opacity="1.0000", name="Line",
+                    )
+
+            # Count each Key group, Line layer, and outer object folder.
+            # Track references point to the Line layer within each Key group.
+            indices, index = {}, 0
+            for name, entries in reversed(rendered):
+                for entry in entries:
+                    index += 1  # Key group
+                    indices[id(entry)] = index
+                    entry["src"] = f"data/layer-{index:04d}.png"
+                    index += 1  # Line layer
+                index += 1  # Outer object folder
+
+            for _, entries in rendered:
+                for entry in entries:
+                    entry["layer_element"].set("src", entry["src"])
+
+            last = max(entry["frame"] for _, entries in rendered for entry in entries)
+            timeline = ET.SubElement(
+                root, f"{{{dp}}}timeline",
+                frames=str(max(124, last)),
+                first="0",
+                last=str(max(0, last - 1)),
+            )
+
+            for name, entries in rendered:
+                track = ET.SubElement(timeline, f"{{{dp}}}track", name=name)
+                for entry in entries:
+                    ET.SubElement(
+                        track, f"{{{dp}}}keyframe",
+                        frame=str(entry["frame"] - 1),
+                        layer=str(indices[id(entry)]),
+                    )
+
+            all_entries = [entry for _, entries in rendered for entry in entries]
+            filepath = os.path.join(out_dir, "animation.ora")
+            with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr(
+                    "mimetype", "image/openraster",
+                    compress_type=zipfile.ZIP_STORED,
+                )
+                for entry in all_entries:
+                    z.write(entry["path"], entry["src"])
+                z.write(all_entries[0]["path"], "mergedimage.png")
+                z.write(all_entries[0]["path"], "Thumbnails/thumbnail.png")
+                z.writestr(
+                    "stack.xml",
+                    ET.tostring(root, encoding="utf-8", xml_declaration=True),
+                )
+
+        except Exception as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+
+        finally:
+            frame, old_path, fmt, mode, hidden = saved
+            scene.frame_set(frame)
+            render.filepath = old_path
+            render.image_settings.file_format = fmt
+            render.image_settings.color_mode = mode
+            for obj, value in hidden.items():
+                obj.hide_render = value
+            shutil.rmtree(temp, ignore_errors=True)
+
+        self.report({"INFO"}, f"Exported {filepath}")
+        return {"FINISHED"}
+
+    def invoke(self, context, event):
+        return self.execute(context)
+    
+class Antialiasing_enable(bpy.types.Operator):
+    bl_idname = "wm.antialiasing_enable"
+    bl_label = "Add Antialiasing"
+    bl_description = ""
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        bpy.context.scene.grease_pencil_settings.antialias_threshold_render = 1.0
+        bpy.context.scene.grease_pencil_settings.antialias_threshold = 1.0
+        bpy.context.scene.render.dither_intensity = 1.0
+        bpy.context.scene.grease_pencil_settings.aa_samples = 8
+        return {"FINISHED"}
+
+    def invoke(self, context, event):
+        return self.execute(context)
+
+class Antialiasing_disable(bpy.types.Operator):
+    bl_idname = "wm.antialiasing_disable"
+    bl_label = "Remove Antialiasing"
+    bl_description = ""
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        bpy.context.scene.grease_pencil_settings.antialias_threshold_render = 0.0
+        bpy.context.scene.grease_pencil_settings.antialias_threshold = 0.0
+        bpy.context.scene.render.dither_intensity = 0.0
+        bpy.context.scene.grease_pencil_settings.aa_samples = 1
+        return {"FINISHED"}
+
+    def invoke(self, context, event):
+        return self.execute(context)
+
+_SCENE_PROPERTIES = {
+    "sna_camera_action_1_name": bpy.props.StringProperty(
+        name="Camera Action 1 Name", default="CameraAction"
+    ),
+    "sna_camera_action_2_name": bpy.props.StringProperty(
+        name="Camera Action 2 Name", default="CameraOverscan"
+    ),
+    "sna_toggle_overscan_as_well": bpy.props.BoolProperty(
+        name="Toggle Overscan as well", default=True
+    ),
+    "sna_type_target_layer_data": bpy.props.StringProperty(
+        name="Target Layer",
+        description="Type which layer name as target to export its keyframes data",
+        default="data",
+    ),
+    "sna_type_which_gp_to_renderexport": bpy.props.StringProperty(
+        name="Target Grease Pencils",
+        description="Type which Greace Pencil Data to render (GP data names 'bpy.data.grease_pencils')",
+        default="A,B,C",
+    ),
+    "sna_frame_number_filenames": bpy.props.EnumProperty(
+        name="Frame number filenames",
+        items=[
+            ("Counting Numbers", "Counting Numbers", "", 0, 0),
+            ("GP name + Counting Numbers", "GP name + Counting Numbers", "", 0, 1),
+            ("Frame Numbers", "Frame Numbers", "", 0, 2),
+            ("GP name + Frame Numbers", "GP name + Frame Numbers", "", 0, 3),
+        ],
+    ),
+    "sna_skip_keyframe_type": bpy.props.BoolProperty(name="Keyframe", default=False),
+    "sna_skip_breakdown_type": bpy.props.BoolProperty(name="Breakdown", default=False),
+    "sna_skip_moving_hold_type": bpy.props.BoolProperty(name="Moving Hold", default=False),
+    "sna_skip_extreme_type": bpy.props.BoolProperty(name="Extreme", default=True),
+    "sna_skip_jitter_type": bpy.props.BoolProperty(name="Jitter", default=False),
+    "sna_skip_generated_type": bpy.props.BoolProperty(name="Generated", default=False)
+}
+
+_CLASSES = (
+    Main_Layout,
+    Main_Popover,
+    Render_Set_To_Mp4,
+    Render_Set_To_Mov,
+    Render_Set_To_Png,
+    Render_Set_To_Jpg,
+    Render_Set_To_Tga,
+    Export_ora,
+    Export_xdts,
+    Export_xdts_info,
+    Render_Keyframes_all,
+    Render_Keyframes_current,
+    Antialiasing_enable,
+    Antialiasing_disable,
+    Export_autosheet,
+    Export_autosheet_info,
+    Open_Export_Folder
+)
 
 def register():
-    
-    bpy.types.Scene.sna_camera_action_1_name = bpy.props.StringProperty(name='Camera Action 1 Name', description='', default='CameraAction', subtype='NONE', maxlen=0)
-    bpy.types.Scene.sna_camera_action_2_name = bpy.props.StringProperty(name='Camera Action 2 Name', description='', default='CameraOverscan', subtype='NONE', maxlen=0)
-    bpy.types.Scene.sna_toggle_overscan_as_well = bpy.props.BoolProperty(name='Toggle Overscan as well', description='', default=True)
-    bpy.types.Scene.sna_type_target_layer_data = bpy.props.StringProperty(name='Target Layer Data', description='Type which layer name as target to export its keyframe data', default='data', subtype='NONE', maxlen=0)
-    bpy.types.Scene.sna_type_which_gp_to_renderexport = bpy.props.StringProperty(name='Target Grease Pencils', description='Type which GP to render/export', default='A,B,C', subtype='NONE', maxlen=0)
-    bpy.types.Scene.sna_frame_number_filenames = bpy.props.EnumProperty(name='Frame number filenames', description='', items=[('Counting Numbers', 'Counting Numbers', '', 0, 0), ('GP name + Counting Numbers', 'GP name + Counting Numbers', '', 0, 1), ('Frame Numbers', 'Frame Numbers', '', 0, 2), ('GP name + Frame Numbers', 'GP name + Frame Numbers', '', 0, 3)])
-    bpy.types.Scene.sna_skip_extreme_type = bpy.props.BoolProperty(name='Skip Extreme Type', description='', default=False)
-    bpy.utils.register_class(SNA_PT_menu_6D4CE)
-    bpy.utils.register_class(SNA_OT_Set_To_Mp4_4Fc1E)
-    bpy.utils.register_class(SNA_OT_Set_To_Mov_4C792)
-    bpy.utils.register_class(SNA_OT_Set_To_Png_9C466)
-    bpy.utils.register_class(SNA_OT_Render_Layer_Keyframes_Default_Ec843)
-    bpy.utils.register_class(SNA_OT_Export_Xdts_457Ec)
-    bpy.utils.register_class(SNA_OT_Set_To_Tga_Fd0A3)
-    bpy.utils.register_class(SNA_OT_Render_All_Keyframes__B07Bc)
-    bpy.utils.register_class(SNA_OT_Add_Antialiasing_B88D6)
-    bpy.utils.register_class(SNA_OT_Remove_Antialiasing_Bb2Ae)
-    bpy.utils.register_class(SNA_OT_Set_To_Jpg_67847)
-    bpy.utils.register_class(SNA_Copy_Text_Commands)
+    for name, prop in _SCENE_PROPERTIES.items():
+        setattr(bpy.types.Scene, name, prop)
+    for cls in _CLASSES:
+        bpy.utils.register_class(cls)
+
 def unregister():
-    del bpy.types.Scene.sna_skip_extreme_type
-    del bpy.types.Scene.sna_frame_number_filenames
-    del bpy.types.Scene.sna_type_target_layer_data
-    del bpy.types.Scene.sna_type_which_gp_to_renderexport
-    del bpy.types.Scene.sna_show_brush_size_converter_pixel_to_meter
-    del bpy.types.Scene.sna_brush_size
-    del bpy.types.Scene.sna_toggle_overscan_as_well
-    del bpy.types.Scene.sna_camera_action_2_name
-    del bpy.types.Scene.sna_camera_action_1_name
-    del bpy.types.Scene.sna_camera_action_switch
-    bpy.utils.unregister_class(SNA_OT_Link_All_Materials_A41Fe)
-    bpy.utils.unregister_class(SNA_OT_Unlink_All_Materials_7Fc01)
-    bpy.utils.unregister_class(SNA_OT_Delete_Material_238Fa)
-    bpy.utils.unregister_class(SNA_OT_Add_Material_Stroke_Only_S_F198A)
-    bpy.utils.unregister_class(SNA_OT_Add_Material_Fill_Only_F_B7E95)
-    bpy.utils.unregister_class(SNA_OT_Add_Material_Stroke_And_Fill_B_B_For_Both_581B7)
-    bpy.utils.unregister_class(SNA_PT_menu_6D4CE)
-    bpy.utils.unregister_class(SNA_OT_Set_To_Mp4_4Fc1E)
-    bpy.utils.unregister_class(SNA_OT_Set_To_Mov_4C792)
-    bpy.utils.unregister_class(SNA_OT_Set_To_Png_9C466)
-    bpy.utils.unregister_class(SNA_OT_Render_Layer_Keyframes_Default_Ec843)
-    bpy.utils.unregister_class(SNA_OT_Export_Xdts_457Ec)
-    bpy.utils.unregister_class(SNA_OT_Set_To_Tga_Fd0A3)
-    bpy.utils.unregister_class(SNA_OT_Render_All_Keyframes__B07Bc)
-    bpy.utils.unregister_class(SNA_OT_Add_Antialiasing_B88D6)
-    bpy.utils.unregister_class(SNA_OT_Remove_Antialiasing_Bb2Ae)
-    bpy.utils.unregister_class(SNA_OT_Set_To_Jpg_67847)
-    bpy.utils.unregister_class(SNA_Copy_Text_Commands)
+    for cls in reversed(_CLASSES):
+        bpy.utils.unregister_class(cls)
+    for name in reversed(_SCENE_PROPERTIES):
+        delattr(bpy.types.Scene, name)
+
 if __name__ == "__main__":
     register()
+
