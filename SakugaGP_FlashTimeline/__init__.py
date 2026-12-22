@@ -1,3 +1,16 @@
+bl_info = {
+    "name" : "SakugaGP - Flash Timeline",
+    "author" : "Sadewoo (Spikysaurus)", 
+    "description" : "Adds Flash-style Timeline to 3D Viewport",
+    "blender" : (5, 3, 0),
+    "version" : (0, 0, 0),
+    "location" : "",
+    "warning" : "",
+    "doc_url": "https://spikysaurus.github.io/", 
+    "tracker_url": "", 
+    "category" : "Animation" 
+}
+
 import bpy, blf, gpu
 from gpu_extras.batch import batch_for_shader
 
