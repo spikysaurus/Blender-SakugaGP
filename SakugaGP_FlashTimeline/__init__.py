@@ -80,7 +80,7 @@ def hbar_geometry(left,right,zoom,offset,y):
     return left,y,right,y+scaled(BAR_SIZE),x,x+tw
 
 def timeline_action_buttons(height):
-    labels = ("Add Key", "Remove Key", "Add Layer", "Remove Layer")
+    labels = ("Add Key", "Remove Key", "Add Layer", "Remove Layer", "Set KEY","Set EXTREME","Set Start","Set End")
     font_size = scaled(10)
     pad_x = scaled(10)
     gap = scaled(6)
@@ -198,7 +198,7 @@ def draw_timeline():
     g = hbar_geometry(left,right,op.frame_zoom,op.frame_offset,0)
     rect(s,g[0],g[1],g[2],g[3],(.34,.37,.40,1)); rect(s,g[4],g[1],g[5],g[3],(.70,.71,.72,1))
 
-    add_btn, remove_btn,add_layer_btn,remove_layer_btn = timeline_action_buttons(height)
+    add_btn, remove_btn,add_layer_btn,remove_layer_btn,set_KEY_btn,set_EXTREME_btn,set_start_btn,set_end_btn = timeline_action_buttons(height)
     row_top = height + scaled(28)
 
     rect(s, 0, height, region.width, row_top, (.67, .69, .71, 1))
@@ -206,7 +206,11 @@ def draw_timeline():
     for box, text in ((add_btn, "Add Key"), 
                         (remove_btn, "Remove Key"),
                         (add_layer_btn, "Add Layer"),
-                        (remove_layer_btn, "Remove Layer")):
+                        (remove_layer_btn, "Remove Layer"),
+                        (set_KEY_btn, "Set KEY"),
+                        (set_EXTREME_btn, "Set EXTREME"),
+                        (set_start_btn, "Set Start"),
+                        (set_end_btn, "Set End")):
                         
         x1, y1, x2, y2 = box
         rect(s, x1, y1, x2, y2, (.72, .76, .80, 1))
@@ -223,41 +227,63 @@ def draw_timeline():
 
 class ANIM_OT_gp_flash_timeline(bpy.types.Operator):
     bl_idname = "anim.gp_flash_timeline"
-    bl_label = "Start Flash Timeline"
-    zoom = 1.; scroll = 0; gutter = 0
-    frame_zoom = 1.; frame_offset = 0.
+    bl_label = "Toggle Flash Timeline"
 
-    def invoke(self,c,e):
-        global _handler,_running
+    zoom = 1.
+    scroll = 0
+    gutter = 0
+    frame_zoom = 1.
+    frame_offset = 0.
+
+    def invoke(self, c, e):
+        global _handler, _running, _modal_instance
+
+        # Clicking the header button again stops the running timeline.
         if _running:
-            self.report({"INFO"},"Timeline is already running; press Esc to stop")
+            if _modal_instance:
+                _modal_instance.finish(c)
             return {"CANCELLED"}
+
         if not get_gp_object(c):
-            self.report({"WARNING"},"Select a Grease Pencil object first")
+            self.report({"WARNING"}, "Select a Grease Pencil object first")
             return {"CANCELLED"}
-        type(self).zoom,type(self).scroll,type(self).gutter = 1.,0,0
-        type(self).frame_zoom,type(self).frame_offset = 1.,0.
+
+        type(self).zoom, type(self).scroll, type(self).gutter = 1., 0, 0
+        type(self).frame_zoom, type(self).frame_offset = 1., 0.
+
         self._scrubbing = self._resize = False
         self._drag_key = self._drag_layer = None
+        self._drag_key_layer = None
+        self._drag_key_frame = None
         self._vdrag = self._hdrag = self._list_drag = None
-        self._timer = c.window_manager.event_timer_add(.1,window=c.window)
+
+        self._timer = c.window_manager.event_timer_add(.1, window=c.window)
         _handler = bpy.types.SpaceView3D.draw_handler_add(
-            draw_timeline,(),"WINDOW","POST_PIXEL")
+            draw_timeline, (), "WINDOW", "POST_PIXEL"
+        )
+
+        _modal_instance = self
         _running = True
         c.window_manager.modal_handler_add(self)
         return {"RUNNING_MODAL"}
 
-    def finish(self,c):
-        global _handler,_running
+    def finish(self, c):
+        global _handler, _running, _modal_instance
+
         if self._timer:
             c.window_manager.event_timer_remove(self._timer)
             self._timer = None
+
         if _handler:
-            bpy.types.SpaceView3D.draw_handler_remove(_handler,"WINDOW")
+            bpy.types.SpaceView3D.draw_handler_remove(_handler, "WINDOW")
             _handler = None
+
         _running = False
-        for a in c.window.screen.areas:
-            if a.type=="VIEW_3D": a.tag_redraw()
+        _modal_instance = None
+
+        for area in c.window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
 
     def modal(self,c,e):
         global _handler
@@ -370,8 +396,8 @@ class ANIM_OT_gp_flash_timeline(bpy.types.Operator):
                     self._vdrag = (y, type(self).scroll)
                 return {"RUNNING_MODAL"}
 
-            add_btn, remove_btn, add_layer_btn, remove_layer_btn = timeline_action_buttons(height)
-
+            add_btn, remove_btn, add_layer_btn, remove_layer_btn,set_KEY_btn,set_EXTREME_btn,set_start_btn,set_end_btn = timeline_action_buttons(height)
+                        
             if height <= y <= height + scaled(28):
                 layer = obj.data.layers.active
                 frame = c.scene.frame_current
@@ -404,6 +430,47 @@ class ANIM_OT_gp_flash_timeline(bpy.types.Operator):
                     bpy.ops.grease_pencil.layer_remove()
                     return {"RUNNING_MODAL"}
                 
+                if (set_KEY_btn[0] <= x <= set_KEY_btn[2]
+                        and set_KEY_btn[1] <= y <= set_KEY_btn[3]):
+                    layer = obj.data.layers.active
+                    frame_number = c.scene.frame_current
+                    key = next(
+                        (f for f in layer.frames if f.frame_number == frame_number),
+                        None,
+                    ) if layer else None
+
+                    if key:
+                        key.keyframe_type = "KEYFRAME"
+                        area.tag_redraw()
+
+                    return {"RUNNING_MODAL"}
+                
+                if (set_EXTREME_btn[0] <= x <= set_EXTREME_btn[2]
+                        and set_EXTREME_btn[1] <= y <= set_EXTREME_btn[3]):
+                    layer = obj.data.layers.active
+                    frame_number = c.scene.frame_current
+                    key = next(
+                        (f for f in layer.frames if f.frame_number == frame_number),
+                        None,
+                    ) if layer else None
+
+                    if key:
+                        key.keyframe_type = "EXTREME"
+                        area.tag_redraw()
+                    return {"RUNNING_MODAL"}
+                
+                if (set_start_btn[0] <= x <= set_start_btn[2]
+                        and set_start_btn[1] <= y <= set_start_btn[3]):
+                    c.scene.frame_start = c.scene.frame_current
+                    area.tag_redraw()
+                    return {"RUNNING_MODAL"}
+
+                if (set_end_btn[0] <= x <= set_end_btn[2]
+                        and set_end_btn[1] <= y <= set_end_btn[3]):
+                    c.scene.frame_end = c.scene.frame_current
+                    area.tag_redraw()
+                    return {"RUNNING_MODAL"}
+
                 return {"PASS_THROUGH"}
 
             if not 0 <= y <= height:
@@ -530,9 +597,8 @@ class ANIM_OT_gp_flash_timeline(bpy.types.Operator):
 def draw_gp_flash_timeline(self, c):
     self.layout.operator(
         "anim.gp_flash_timeline",
-        text="Start Timeline",
+        text="Hide Timeline" if _running else "Show Timeline",
     )
-
 
 def register():
     bpy.utils.register_class(ANIM_OT_gp_flash_timeline)
