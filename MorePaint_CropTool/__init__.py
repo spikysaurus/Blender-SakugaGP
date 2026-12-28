@@ -96,7 +96,7 @@ def draw_box():
 
 class IMAGE_OT_crop_expand_box(bpy.types.Operator):
     bl_idname = "image.crop_expand_box"
-    bl_label = "Crop / Expand"
+    bl_label = "Crop"
     bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
 
     @classmethod

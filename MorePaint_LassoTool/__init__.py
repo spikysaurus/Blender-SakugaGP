@@ -297,7 +297,7 @@ def draw_overlay():
 
 class IMAGE_OT_pixel_lasso(bpy.types.Operator):
     bl_idname = "image.pixel_lasso"
-    bl_label = "Pixel Lasso"
+    bl_label = "Lasso"
     bl_options = {'BLOCKING'}
 
     @classmethod
