@@ -32,35 +32,66 @@ def box_handles(bounds):
     ]
 
 
+def draw_screen_lines(coords, color, width):
+    if not coords:
+        return
+    shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+    batch = batch_for_shader(shader, 'LINES', {"pos": coords})
+    viewport = gpu.state.viewport_get()
+    shader.bind()
+    shader.uniform_float("viewportSize", (viewport[2], viewport[3]))
+    shader.uniform_float("lineWidth", width)
+    shader.uniform_float("color", color)
+    batch.draw(shader)
+
+
+def draw_screen_points(coords, color, size):
+    if not coords:
+        return
+    shader = gpu.shader.from_builtin('POINT_UNIFORM_COLOR')
+    batch = batch_for_shader(shader, 'POINTS', {"pos": coords})
+    gpu.state.point_size_set(size)
+    shader.bind()
+    shader.uniform_float("color", color)
+    batch.draw(shader)
+    gpu.state.point_size_set(1)
+
+
 def draw_box():
     if not _box:
         return
 
     region = _box["region"]
     left, bottom, right, top = _box["bounds"]
-    corners = [(left, bottom), (right, bottom),
-               (right, top), (left, top)]
+    corners = [
+        (left, bottom),
+        (right, bottom),
+        (right, top),
+        (left, top),
+    ]
     points = [
         region.view2d.view_to_region(x, y, clip=False)
         for x, y in corners
     ]
 
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    shader.bind()
-    shader.uniform_float("color", (0.2, 0.8, 1.0, 1.0))
-    batch_for_shader(shader, 'LINE_LOOP', {"pos": points}).draw(shader)
+    edges = []
+    for i in range(4):
+        edges.extend((points[i], points[(i + 1) % 4]))
 
-    half = 5
-    lines = []
-    for _, _, pos in box_handles(_box["bounds"]):
-        x, y = region.view2d.view_to_region(*pos, clip=False)
-        lines.extend([
-            (x - half, y - half), (x + half, y - half),
-            (x + half, y - half), (x + half, y + half),
-            (x + half, y + half), (x - half, y + half),
-            (x - half, y + half), (x - half, y - half),
-        ])
-    batch_for_shader(shader, 'LINES', {"pos": lines}).draw(shader)
+    handle_points = [
+        region.view2d.view_to_region(*pos, clip=False)
+        for _, _, pos in box_handles(_box["bounds"])
+    ]
+
+    gpu.state.blend_set('ALPHA')
+
+    draw_screen_lines(edges, (0.0, 0.0, 0.0, 0.95), 5)
+    draw_screen_lines(edges, (0.2, 0.7, 1.0, 1.0), 2)
+
+    draw_screen_points(handle_points, (0.0, 0.0, 0.0, 1.0), 12)
+    draw_screen_points(handle_points, (1.0, 1.0, 1.0, 1.0), 8)
+
+    gpu.state.blend_set('NONE')
 
 
 class IMAGE_OT_crop_expand_box(bpy.types.Operator):
@@ -241,7 +272,7 @@ class IMAGE_WST_crop_expand(bpy.types.WorkSpaceTool):
     bl_space_type = 'IMAGE_EDITOR'
     bl_context_mode = 'PAINT'
     bl_idname = "image.crop_expand_tool"
-    bl_label = "Crop / Expand"
+    bl_label = "Crop"
     bl_description = "Resize the box, then press Enter to apply"
     bl_icon = "ops.transform.resize"
     bl_keymap = (
