@@ -371,7 +371,7 @@ class IMAGE_OT_pixel_lasso(bpy.types.Operator):
                            mx - self.center_screen[0])
                 - self.start_angle
             )
-P
+
         self.transform = dx, dy, sx, sy, angle
 
         def move_point(x, y):
